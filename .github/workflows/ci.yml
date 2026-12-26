@@ -67,3 +67,66 @@ jobs:
         run: composer audit
       - name: Run tests
         run: composer test -- --fail-on-warning --fail-on-risky --fail-on-deprecation --fail-on-phpunit-deprecation
+
+  consumer-resolution:
+    name: Consumer dependency boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, openssl, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Verify consumer dependency boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          trap 'rm -rf "$consumer"' EXIT
+          cd "$consumer"
+
+          for guzzle in 7.19.1 8.8.1; do
+            rm -f composer.lock
+            jq -n --arg path "$GITHUB_WORKSPACE" --arg guzzle "$guzzle" '{
+              repositories: [{
+                type: "path",
+                url: $path,
+                options: {versions: {"overtrue/laravel-saml": "2.0.2"}, symlink: false}
+              }],
+              require: {
+                "overtrue/laravel-saml": "2.0.2",
+                "laravel/framework": "13.46.0",
+                "onelogin/php-saml": "4.3.1",
+                "robrichards/xmlseclibs": "4.0.1",
+                "guzzlehttp/guzzle": $guzzle
+              }
+            }' > composer.json
+
+            # Resolve actual published dependencies but do not install or execute them.
+            composer update --no-install --no-plugins --no-scripts --no-interaction
+            composer audit --locked --no-dev --no-plugins --no-scripts
+
+            check_conflict() {
+              local package="$1" version="$2" output status=0
+              output="$(composer prohibits "$package" "$version" --locked --no-ansi --no-plugins --no-scripts 2>&1)" || status=$?
+              printf '%s\n' "$output"
+              if (( status > 1 )); then
+                return "$status"
+              fi
+              # Require the package's own conflict, not merely a root pin or
+              # an unrelated dependency solver error.
+              printf '%s\n' "$output" | awk -v package="$package" '
+                $1 == "overtrue/laravel-saml" && $3 == "conflicts" && $4 == package { found = 1 }
+                END { exit !found }
+              '
+            }
+
+            check_conflict laravel/framework 13.45.0
+            check_conflict onelogin/php-saml 4.3.0
+            check_conflict robrichards/xmlseclibs 4.0.0
+            check_conflict guzzlehttp/guzzle 7.19.0
+            check_conflict guzzlehttp/guzzle 8.8.0
+          done
