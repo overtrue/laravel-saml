@@ -15,7 +15,10 @@
     "ext-openssl": "*"
   },
   "conflict": {
-    "guzzlehttp/guzzle": ">=7.0.0 <7.19.1 || >=8.0.0 <8.8.1"
+    "guzzlehttp/guzzle": ">=7.0.0 <7.19.1 || >=8.0.0 <8.8.1",
+    "laravel/framework": ">=13.0.0 <13.46.0",
+    "onelogin/php-saml": ">=4.0.0 <4.3.1",
+    "robrichards/xmlseclibs": "<4.0.1"
   },
   "autoload": {
     "psr-4": {
